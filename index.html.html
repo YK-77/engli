@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>English Master Pro</title>
+    <style>
+        :root { --p: #00f2fe; --s: #4facfe; --bg: #0f172a; --c: #1e293b; --t: #f8fafc; --d: #f43f5e; }
+        body { background: var(--bg); color: var(--t); font-family: -apple-system, sans-serif; padding: 15px; margin: 0; }
+        .container { width: 100%; max-width: 500px; background: var(--c); padding: 20px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.1); margin: 0 auto 15px auto; box-sizing: border-box; }
+        h2 { text-align: center; background: linear-gradient(135deg, var(--p), var(--s)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin: 0 0 15px 0; }
+        .st { font-size: 12px; color: var(--s); margin-bottom: 10px; border-bottom: 1px solid #334155; padding-bottom: 5px; }
+        input, textarea { width: 100%; padding: 14px; background: #0f172a; border: 1px solid #334155; border-radius: 12px; color: white; box-sizing: border-box; outline: none; font-size: 16px; margin-bottom: 10px; }
+        input:focus { border-color: var(--p); }
+        .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        button { padding: 15px; border: none; border-radius: 12px; cursor: pointer; font-weight: 700; background: var(--p); color: #0f172a; }
+        .b-s { background: #334155; color: var(--p); border: 1px solid var(--p); }
+        .b-a { background: linear-gradient(135deg, var(--p), var(--s)); grid-column: span 2; }
+        #list { margin-top: 20px; max-height: 300px; overflow-y: auto; }
+        .item { background: rgba(255,255,255,0.05); padding: 12px; border-radius: 12px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+        .item b { display: block; color: var(--p); font-size: 17px; }
+        .item span { color: #94a3b8; font-size: 14px; }
+        .btn-i { background: none; border: 1px solid #334155; color: var(--t); padding: 8px; border-radius: 8px; min-width: 40px; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h2>ENGLISH MASTER</h2>
+        <div class="st">單字紀錄 (按 Enter 存檔發聲)</div>
+        <input type="text" id="w_e" placeholder="英文單字..." oninput="auto('w_e','w_z','en','zh-TW')" onkeydown="if(event.key==='Enter')add()">
+        <input type="text" id="w_z" placeholder="中文翻譯..." oninput="auto('w_z','w_e','zh-TW','en')" onkeydown="if(event.key==='Enter')add()">
+        
+        <div class="btns">
+            <button class="b-s" onclick="search()">🔍 搜尋已存</button>
+            <button class="b-a" onclick="add()">📥 存入清單</button>
+        </div>
+        <div id="list"></div>
+    </div>
+
+    <div class="container">
+        <div class="st">句子即時翻譯</div>
+        <textarea id="s_e" placeholder="英文句子..." oninput="auto('s_e','s_z','en','zh-TW')"></textarea>
+        <textarea id="s_z" placeholder="中文句子..." oninput="auto('s_z','s_e','zh-TW','en')"></textarea>
+    </div>
+
+    <script>
+        let data = JSON.parse(localStorage.getItem('Vocab_V3') || '[]');
+        let timer;
+        
+        const render = (d) => {
+            document.getElementById('list').innerHTML = d.map(i => `
+                <div class="item">
+                    <div><b>${i.en}</b><span>${i.zh}</span></div>
+                    <div>
+                        <button class="btn-i" onclick="speak('${i.en}')">🔊</button>
+                        <button class="btn-i" style="color:var(--d)" onclick="del(${i.id})">🗑️</button>
+                    </div>
+                </div>`).join('') || "<div style='text-align:center;color:#555;'>無紀錄</div>";
+        };
+
+        function auto(s, t, sl, tl) {
+            clearTimeout(timer);
+            let v = document.getElementById(s).value.trim();
+            if(!v) { document.getElementById(t).value=''; return; }
+            timer = setTimeout(async () => {
+                const r = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${tl}&dt=t&q=${encodeURI(v)}`);
+                const res = await r.json();
+                document.getElementById(t).value = res[0][0][0];
+            }, 500);
+        }
+
+        async function add() {
+            let en = document.getElementById('w_e').value.trim();
+            let zh = document.getElementById('w_z').value.trim();
+            if(!en) return;
+            if(!zh) { // 沒翻譯完就按 Enter 的補救
+                const isC = /[\u4e00-\u9fa5]/.test(en);
+                const r = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=${isC?'zh-TW':'en'}&tl=${isC?'en':'zh-TW'}&dt=t&q=${encodeURI(en)}`);
+                const res = await r.json();
+                zh = res[0][0][0];
+            }
+            data.unshift({ id: Date.now(), en, zh });
+            localStorage.setItem('Vocab_V3', JSON.stringify(data));
+            speak(/[\u4e00-\u9fa5]/.test(en) ? zh : en); // 優先讀英文
+            render(data);
+            document.getElementById('w_e').value = '';
+            document.getElementById('w_z').value = '';
+            document.getElementById('w_e').focus();
+        }
+
+        function search() {
+            let q = document.getElementById('w_e').value.toLowerCase();
+            render(data.filter(i => i.en.toLowerCase().includes(q) || i.zh.includes(q)));
+        }
+
+        function del(id) {
+            if(confirm("刪除？")) { data = data.filter(i => i.id !== id); localStorage.setItem('Vocab_V3', JSON.stringify(data)); render(data); }
+        }
+
+        function speak(t) {
+            window.speechSynthesis.cancel();
+            let m = new SpeechSynthesisUtterance(t);
+            m.lang = /[\u4e00-\u9fa5]/.test(t) ? 'zh-TW' : 'en-US';
+            window.speechSynthesis.speak(m);
+        }
+
+        render(data);
+    </script>
+</body>
+</html>
